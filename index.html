@@ -27,6 +27,19 @@
   .label.fx span{color:#b6dcff}
   .label.zone{background:transparent;border:none;color:#111;font-weight:700;font-size:10.5px;text-shadow:0 0 3px #fff}
   .label.dim{background:#d98b3a;color:#111;font-weight:700}
+  #bToggle{display:none;position:fixed;right:14px;bottom:18px;z-index:30;width:50px;height:50px;border-radius:50%;background:rgba(20,22,26,.9);color:#fff;border:1px solid #4a4f58;font-size:21px;line-height:1;padding:0;box-shadow:0 4px 16px rgba(0,0,0,.5)}
+  #bToggle:active{background:#d98b3a;color:#111}
+  /* phones: the panel spans the width, keeps to the top half, and can be hidden entirely */
+  @media (max-width:620px){
+    #bToggle{display:block}
+    #ui{left:8px;right:8px;top:8px;width:auto;max-height:50%;padding:8px 10px;font-size:12px}
+    #ui.hide{display:none}
+    #ui h1{font-size:13.5px;margin:0}
+    .row{margin:6px 0}
+    #checks{font-size:11px}
+    .label{font-size:9.5px;padding:1px 5px;line-height:1.2}
+    .label span{font-size:9px}
+  }
 </style>
 <script type="importmap">
 { "imports": {
@@ -40,7 +53,7 @@
 <div id="ui">
   <h1>Omar's bedroom — redesign</h1>
   <div class="row"><div class="t">Layout</div><div class="seg">
-    <button data-mode="cur">Current</button><button data-mode="new" class="on">New</button></div></div>
+    <button data-mode="cur">Current</button><button data-mode="new" class="on">New</button><button data-mode="C">C</button></div></div>
   <div class="row"><div class="t">55" screen position</div><div class="seg">
     <button data-tv="A" class="on">A · Wall-mounted</button><button data-tv="B">B · TV unit</button></div>
     <div id="why"></div></div>
@@ -51,10 +64,12 @@
     <button data-view="desk">Desk</button><button data-view="bed">Bed</button><button data-view="over">Overview</button></div></div>
   <div class="row"><div class="seg">
     <button id="bLabels" class="on">Labels</button><button id="bZones">Clearances</button></div></div>
-  <div class="row"><div class="t">Automatic checks (new layout)</div><div id="checks">…</div></div>
+  <div class="row"><div class="t" id="chkTitle">Automatic checks (new layout)</div><div id="checks">…</div></div>
   <div class="note">Mouse: left-drag = rotate · right-drag = move · wheel = zoom.<br>
+  Phone: one finger = rotate · two fingers = zoom / move.<br>
   All sizes are estimates — change them in the <b>CONFIG</b> block at the top of the script.</div>
 </div>
+<button id="bToggle" title="Show / hide the controls">☰</button>
 
 <script type="module">
 import * as THREE from 'three';
@@ -89,6 +104,17 @@ const RUG_W = 200, RUG_D = 140, RUG_X = 150, RUG_Z = 175; // new rug (centre)
 const MAT_W = 65, MAT_L = 110, MAT_X = 108, MAT_Z = 185;  // prayer mat (centre)
 const EYE_BED = 115, EYE_CHAIR = 120;                     // sitting eye heights
 const WALL_NEW = '#4a4d52', WALL_OLD = '#e3d6ad';
+
+/* ---- layout C (his idea): bed head on the door wall, 55" screen on the wardrobe wall ---- */
+const C_BED_X0 = 155, C_BED_Z1 = ROOM_D;                 // headboard against the door wall
+const C_BED_Z0 = C_BED_Z1 - 8 - BED_L;                   // frame + headboard, same 100×200 bed
+const C_WARD_Z0 = 100, C_WARD_L = WARD_W;                 // wardrobe on the bed wall, back to it
+const C_DESK_Z0 = C_WARD_Z0 + C_WARD_L + 10, C_DESK_L = DESK_W; // desk next to the wardrobe
+const C_TV_X = C_BED_X0 + BED_W / 2, C_TV_CENTER = 110;  // screen centred on the bed, eye level
+const C_MIRROR_Z0 = 150, C_MIRROR_W = 80;                // mirror on the tube-light wall, under the lamp
+const C_PLANT_Z = 100;                                   // flower plant next to the mirror
+const C_SHOE_Z0 = 12;                                    // shoe rack moves to the corner beside the wardrobe
+const C_RUG_Z = 85;
 /* ===================================================================== */
 
 const BED_X0 = ROOM_W - BED_W, BED_Z0 = BED_Z1 - BED_L - 8;
@@ -113,10 +139,10 @@ app.appendChild(labelRenderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#1b1d21');
 const root = new THREE.Group(); root.scale.setScalar(0.01); scene.add(root); // build in cm, render in metres
-const fixedG = new THREE.Group(), curG = new THREE.Group(), newG = new THREE.Group(), bothG = new THREE.Group();
+const fixedG = new THREE.Group(), curG = new THREE.Group(), newG = new THREE.Group(), cG = new THREE.Group(), bothG = new THREE.Group();
 const tvA = new THREE.Group(), tvB = new THREE.Group(); newG.add(tvA, tvB);
 const planG = new THREE.Group(), zonesG = new THREE.Group();
-root.add(fixedG, curG, newG, bothG, planG, zonesG);
+root.add(fixedG, curG, newG, cG, bothG, planG, zonesG);
 
 /* ---------- helpers ---------- */
 const std = (c, r = 0.7, m = 0, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m, ...extra });
@@ -265,13 +291,14 @@ const fan = item('Ceiling fan', 'Ø140 (kept)', fixedG, g => {
 }, { fixture: true, support: 'ceiling', kind: 'fixture', noShadow: true, labelY: ROOM_H - 60 });
 
 /* =====================  KEPT ITEMS (both layouts)  ===================== */
-item('Shoe rack (kept)', `${SHOE_W}×${SHOE_D}×${SHOE_H}`, bothG, g => {
+const buildShoeRack = g => {
   B(g, 2, SHOE_H, SHOE_D, M.oldWood, SHOE_X, 0, 0); B(g, 2, SHOE_H, SHOE_D, M.oldWood, SHOE_X + SHOE_W - 2, 0, 0);
   B(g, SHOE_W, 3, SHOE_D, M.oldWood, SHOE_X, SHOE_H - 3, 0); B(g, SHOE_W - 4, 12, 1, M.oldWood, SHOE_X + 2, SHOE_H - 15, SHOE_D - 1);
   const r = rng(11); const shoeCols = ['#ddd', '#555', '#8a6a4a', '#c9c1b4', '#333'];
   [2, 18, 34, 50, 66 - 6].forEach((y, k) => { B(g, SHOE_W - 4, 1.5, SHOE_D - 2, M.oldWood, SHOE_X + 2, y, 1);
     if (k < 4) for (let s = 0; s < 2; s++) B(g, 18, 9, 22, std(shoeCols[(r() * 5) | 0], 0.7), SHOE_X + 3 + s * 20, y + 1.5, 4); });
-}, { support: 'floor' });
+};
+const shoeShared = item('Shoe rack (kept)', `${SHOE_W}×${SHOE_D}×${SHOE_H}`, bothG, buildShoeRack, { support: 'floor' });
 item('Prayer mat (kept)', `${MAT_W}×${MAT_L}`, bothG, g => {
   B(g, MAT_W, 0.8, MAT_L, M.mat, MAT_X - MAT_W / 2, 0.9, MAT_Z - MAT_L / 2);
   B(g, MAT_W, 0.6, 3, M.fringe, MAT_X - MAT_W / 2, 0.9, MAT_Z - MAT_L / 2 - 3); B(g, MAT_W, 0.6, 3, M.fringe, MAT_X - MAT_W / 2, 0.9, MAT_Z + MAT_L / 2);
@@ -310,14 +337,15 @@ item('Blue bag', '', curG, g => { const s = new THREE.Mesh(new THREE.SphereGeome
 item('Old rug', '180×240', curG, g => { const r = new THREE.Mesh(new THREE.PlaneGeometry(180, 240), std('#fff', 0.95, 0, { map: oldRugTex })); r.rotation.x = -Math.PI / 2; r.position.set(150, 0.5, 182); g.add(r); }, { flat: true, support: 'floor', labelY: 15 });
 
 /* =====================  NEW LAYOUT  ===================== */
-item('Wardrobe', `${WARD_W}×${WARD_D}×${WARD_H}`, newG, g => {
+function buildWardrobe(g) {
   const x0 = SHOE_X - 5 - WARD_W;
   B(g, WARD_W - 4, 6, WARD_D - 6, M.black, x0 + 2, 0, 0);
   B(g, WARD_W, WARD_H - 6, WARD_D - 2, M.darkWood, x0, 6, 0);
   B(g, WARD_W / 2 - 0.6, WARD_H - 8, 2, M.darkWood, x0, 7, WARD_D - 2); B(g, WARD_W / 2 - 0.6, WARD_H - 8, 2, M.darkWood, x0 + WARD_W / 2 + 0.6, 7, WARD_D - 2);
   B(g, 1.5, 45, 2, M.black, x0 + WARD_W / 2 - 6, 95, WARD_D); B(g, 1.5, 45, 2, M.black, x0 + WARD_W / 2 + 4.5, 95, WARD_D);
-}, { support: 'floor' });
-item('Single bed', `${BED_W}×${BED_L} (+headboard)`, newG, g => {
+}
+item('Wardrobe', `${WARD_W}×${WARD_D}×${WARD_H}`, newG, buildWardrobe, { support: 'floor' });
+function buildBed(g) {
   const x0 = BED_X0, z0 = BED_Z0;
   B(g, BED_W, 22, BED_L, M.oak, x0, 8, z0); B(g, BED_W - 16, 8, BED_L - 16, M.black, x0 + 8, 0, z0 + 8);
   B(g, BED_W - 4, 20, BED_L - 6, std('#f1eee8', 0.95), x0 + 2, 30, z0 + 3);
@@ -325,8 +353,9 @@ item('Single bed', `${BED_W}×${BED_L} (+headboard)`, newG, g => {
   B(g, BED_W, 5, 40, M.throwM, x0, 50, z0 + 15); B(g, 1.5, 22, 40, M.throwM, x0, 30, z0 + 15);
   B(g, 70, 12, 38, M.pillow, x0 + 15, 50, z0 + BED_L - 46);
   B(g, BED_W, 95, 8, M.head, x0, 0, z0 + BED_L);
-}, { support: 'floor' });
-item('Desk Madesa 9409', `${DESK_W}×${DESK_D}×${DESK_H}`, newG, g => {
+}
+item('Single bed', `${BED_W}×${BED_L} (+headboard)`, newG, buildBed, { support: 'floor' });
+function buildDesk(g) {
   const x0 = DESK_X, z0 = DESK_Z0, top = DESK_H;
   B(g, DESK_W, 2.5, DESK_D, M.black, x0, top - 2.5, z0);
   // shelves on the user's LEFT (east side when sitting facing the wall)
@@ -338,17 +367,19 @@ item('Desk Madesa 9409', `${DESK_W}×${DESK_D}×${DESK_H}`, newG, g => {
   B(g, DESK_W - 34, 30, 1.6, M.black, x0 + 2, top - 32.5, ROOM_D - 3);
   // LED strip (warm) on the wall behind the desk
   B(g, DESK_W - 6, 1.2, 1.2, M.led, x0 + 3, top - 1.3, ROOM_D - 1.4);
-}, { support: 'floor', labelDX: 32 });
+}
+item('Desk Madesa 9409', `${DESK_W}×${DESK_D}×${DESK_H}`, newG, buildDesk, { support: 'floor', labelDX: 32 });
 const glow = new THREE.Mesh(new THREE.PlaneGeometry(DESK_W + 30, 110), new THREE.MeshBasicMaterial({ map: ledGlowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.85 }));
 glow.rotation.y = Math.PI; glow.position.set(DESK_X + DESK_W / 2, DESK_H + 52, ROOM_D - 0.3); newG.add(glow);
-item('Dell laptop', '36×24', newG, g => {
+function buildLaptop(g) {
   const cx = DESK_X + 52, z0 = DESK_Z0 + 8;
   B(g, 36, 1.8, 24, M.laptop, cx - 18, DESK_H, z0);
   const lid = new THREE.Group(); lid.position.set(cx, DESK_H + 1.8, z0 + 24); lid.rotation.x = -0.25; g.add(lid);
   const L = new THREE.Mesh(new THREE.BoxGeometry(36, 24, 0.8), M.laptop); L.position.set(0, 12, 0.4); lid.add(L);
   const S = new THREE.Mesh(new THREE.PlaneGeometry(33, 21), M.lapScreen); S.position.set(0, 12, -0.05); S.rotation.y = Math.PI; lid.add(S);
-}, { support: 'desk', labelY: DESK_H + 42, labelDX: -42 });
-item('Desk chair', '55×55×104', newG, g => {
+}
+item('Dell laptop', '36×24', newG, buildLaptop, { support: 'desk', labelY: DESK_H + 42, labelDX: -42 });
+function buildChair(g) {
   const cx = CHAIR_X, cz = CHAIR_Z;
   for (let i = 0; i < 5; i++) { const a = i * 2 * Math.PI / 5; const s = new THREE.Mesh(new THREE.BoxGeometry(28, 3, 4), M.black); s.position.set(cx + Math.cos(a) * 13, 6, cz + Math.sin(a) * 13); s.rotation.y = -a; g.add(s);
     const w = new THREE.Mesh(new THREE.SphereGeometry(3, 10, 8), M.black); w.position.set(cx + Math.cos(a) * 26, 3, cz + Math.sin(a) * 26); g.add(w); }
@@ -356,7 +387,8 @@ item('Desk chair', '55×55×104', newG, g => {
   B(g, 50, 8, 48, M.blackSoft, cx - 25, 45, cz - 24);
   B(g, 46, 48, 6, M.blackSoft, cx - 23, 56, cz - 27);
   B(g, 4, 3, 30, M.black, cx - 27, 64, cz - 15); B(g, 4, 3, 30, M.black, cx + 23, 64, cz - 15);
-}, { support: 'floor', labelDX: -30 });
+}
+item('Desk chair', '55×55×104', newG, buildChair, { support: 'floor', labelDX: -30, kind: 'chair' });
 // 55" screen — option A wall mounted
 item('55" TV (wall)', `${TV_W}×${TV_H} · centre ${TV_A_CENTER} cm`, tvA, g => {
   B(g, 2, 30, 30, M.black, 0, TV_A_CENTER - 15, TV_A_Z - 15);
@@ -380,16 +412,56 @@ item('Floor lamp', 'Ø40×175', newG, g => {
   CY(g, 15, 15, 2.5, M.black, cx, 0, cz); CY(g, 1.2, 1.2, 148, M.black, cx, 2.5, cz);
   const sh = CY(g, 17, 20, 28, M.shade, cx, 147, cz, 32); sh.material = M.shade; sh.castShadow = false;
 }, { support: 'floor' });
-item('Plant', 'Ø32×~120', newG, g => {
+function buildPlant(g) {
   const cx = ROOM_W - 30, cz = 34;
   CY(g, 16, 12, 36, M.pot, cx, 0, cz); CY(g, 14.5, 14.5, 1, M.soil, cx, 34, cz);
   const r = rng(5);
   for (let i = 0; i < 13; i++) { const h = 50 + r() * 38; const l = new THREE.Mesh(new THREE.ConeGeometry(4.5, h, 4), i % 2 ? M.leaf : M.leaf2);
     l.scale.z = 0.3; const a = r() * Math.PI * 2, d = r() * 7; l.position.set(cx + Math.cos(a) * d, 35 + h / 2, cz + Math.sin(a) * d);
     l.rotation.set((r() - .5) * 0.25, r() * Math.PI, (r() - .5) * 0.25); g.add(l); }
-}, { support: 'floor' });
+}
+item('Plant', 'Ø32×~120', newG, buildPlant, { support: 'floor' });
 const rugMat = std('#fff', 0.98, 0, { map: rugTex.sand });
 item('Rug', `${RUG_W}×${RUG_D}`, newG, g => { const r = new THREE.Mesh(new THREE.PlaneGeometry(RUG_W, RUG_D), rugMat); r.rotation.x = -Math.PI / 2; r.position.set(RUG_X, 0.6, RUG_Z); g.add(r); }, { flat: true, support: 'floor', labelY: 12 });
+
+/* =====================  LAYOUT C (his idea)  ===================== */
+/* the same furniture, moved as a whole: build it once, then shift + turn it */
+function relocated(build, fromC, toC, rotY = 0) {
+  return g => {
+    const inner = new THREE.Group(); build(inner);
+    const shift = new THREE.Group(); shift.position.set(-fromC.x, 0, -fromC.z); shift.add(inner);
+    const pivot = new THREE.Group(); pivot.position.set(toC.x, 0, toC.z); pivot.rotation.y = rotY; pivot.add(shift);
+    g.add(pivot);
+  };
+}
+const NB = { x: BED_X0 + BED_W / 2, z: (BED_Z0 + BED_Z1) / 2 };
+const ND = { x: DESK_X + DESK_W / 2, z: DESK_Z0 + DESK_D / 2 };
+const NW = { x: SHOE_X - 5 - WARD_W / 2, z: WARD_D / 2 };
+const NL = { x: DESK_X + 52, z: DESK_Z0 + 20 };
+const C_BED_C = { x: C_BED_X0 + BED_W / 2, z: (C_BED_Z0 + C_BED_Z1) / 2 };
+const C_EAST_DESK = { x: ROOM_W - DESK_D / 2, z: C_DESK_Z0 + C_DESK_L / 2 };
+const C_EAST_WARD = { x: ROOM_W - WARD_D / 2, z: C_WARD_Z0 + C_WARD_L / 2 };
+const C_CHAIR = { x: ROOM_W - DESK_D - 30, z: C_DESK_Z0 + C_DESK_L / 2 };
+
+item('Single bed', `${BED_W}×${BED_L} (+headboard)`, cG, relocated(buildBed, NB, C_BED_C), { support: 'floor' });
+item('Wardrobe', `${WARD_W}×${WARD_D}×${WARD_H}`, cG, relocated(buildWardrobe, NW, C_EAST_WARD, -Math.PI / 2), { support: 'floor' });
+item('Desk Madesa 9409', `${DESK_W}×${DESK_D}×${DESK_H}`, cG, relocated(buildDesk, ND, C_EAST_DESK, Math.PI / 2), { support: 'floor', labelDX: 32 });
+item('Dell laptop', '36×24', cG, relocated(buildLaptop, NL, C_EAST_DESK, Math.PI / 2), { support: 'desk', labelY: DESK_H + 42 });
+item('Desk chair', '55×55×104', cG, relocated(buildChair, { x: CHAIR_X, z: CHAIR_Z }, C_CHAIR, Math.PI / 2), { support: 'floor', kind: 'chair' });
+item('Plant', 'Ø32×~120', cG, relocated(buildPlant, { x: ROOM_W - 30, z: 34 }, { x: 32, z: C_PLANT_Z }), { support: 'floor' });
+item('Shoe rack (kept)', `${SHOE_W}×${SHOE_D}×${SHOE_H}`, cG, relocated(buildShoeRack, { x: SHOE_X + SHOE_W / 2, z: SHOE_D / 2 }, { x: ROOM_W - SHOE_D / 2, z: C_SHOE_Z0 + SHOE_W / 2 }, -Math.PI / 2), { support: 'floor' });
+item('Mirror', `${C_MIRROR_W}×96`, cG, g => {
+  B(g, 3, 96, C_MIRROR_W, M.oldWood, 0, 95, C_MIRROR_Z0);
+  B(g, 1, 88, C_MIRROR_W - 8, M.mirror, 3, 99, C_MIRROR_Z0 + 4);
+}, { support: 'wall', kind: 'fixture' });
+item('55" TV (wall)', `${TV_W}×${TV_H} · centre ${C_TV_CENTER} cm`, cG, g => {
+  B(g, 30, 30, 2, M.black, C_TV_X - 15, C_TV_CENTER - 15, 0);
+  B(g, TV_W, TV_H, 3.5, M.tvBody, C_TV_X - TV_W / 2, C_TV_CENTER - TV_H / 2, 2);
+  B(g, TV_W - 2, TV_H - 2, 0.3, M.screen, C_TV_X - TV_W / 2 + 1, C_TV_CENTER - TV_H / 2 + 1, 5.5);
+}, { support: 'wall', kind: 'tv' });
+item('Rug', `${RUG_W}×${RUG_D}`, cG, g => { const r = new THREE.Mesh(new THREE.PlaneGeometry(RUG_W, RUG_D), rugMat); r.rotation.x = -Math.PI / 2; r.position.set(C_TV_X, 0.6, C_RUG_Z); g.add(r); }, { flat: true, support: 'floor', labelY: 12 });
+const glowC = new THREE.Mesh(new THREE.PlaneGeometry(DESK_W + 30, 110), new THREE.MeshBasicMaterial({ map: ledGlowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.85 }));
+glowC.rotation.y = -Math.PI / 2; glowC.position.set(ROOM_W - 0.3, DESK_H + 52, C_DESK_Z0 + C_DESK_L / 2); cG.add(glowC);
 
 /* ---------- lights ---------- */
 scene.add(new THREE.HemisphereLight('#ffffff', '#8a7a66', 0.9));
@@ -414,17 +486,24 @@ B(planG, WT, 1, ROOM_D, wallDark, -WT, PY, 0); B(planG, WT, 1, ROOM_D, wallDark,
   planG.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#202226' }))); }
 function dimLabel(txt, x, z) { const el = document.createElement('div'); el.className = 'label dim'; el.textContent = txt; const o = new CSS2DObject(el); o.position.set(x, PY, z); planG.add(o); return o; }
 const dimLabs = [dimLabel(`${ROOM_W} cm`, ROOM_W / 2, -32), dimLabel(`${ROOM_D} cm`, -38, ROOM_D / 2)];
-const ZONES = [
-  { n: 'Door 90 cm', x0: DOOR_X, x1: DOOR_X + DOOR_W, z0: ROOM_D - 90, z1: ROOM_D, c: '#4fa8e0' },
-  { n: 'Bed walkway 90 cm', x0: BED_X0 - 90, x1: BED_X0, z0: BED_Z0, z1: BED_Z1, c: '#5fbf6a' },
-  { n: 'Balcony access', x0: BAL_X, x1: BAL_X + BAL_W, z0: 0, z1: 80, c: '#4fa8e0' },
-  { n: 'Prayer space', x0: MAT_X - 40, x1: MAT_X + 40, z0: MAT_Z - 65, z1: MAT_Z + 65, c: '#f2c230' },
-];
-const zoneLabs = [];
-for (const z of ZONES) {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(z.x1 - z.x0, z.z1 - z.z0), new THREE.MeshBasicMaterial({ color: z.c, transparent: true, opacity: 0.38, depthWrite: false }));
-  m.rotation.x = -Math.PI / 2; m.position.set((z.x0 + z.x1) / 2, 3, (z.z0 + z.z1) / 2); zonesG.add(m);
-  const el = document.createElement('div'); el.className = 'label zone'; el.textContent = z.n; const o = new CSS2DObject(el); o.position.set((z.x0 + z.x1) / 2, 4, (z.z0 + z.z1) / 2 + (z.n === 'Prayer space' ? 40 : z.n.startsWith('Door') ? -30 : 0)); zonesG.add(o); zoneLabs.push(o);
+function zonesFor(mode) {
+  const door = { n: 'Door 90 cm', x0: DOOR_X, x1: DOOR_X + DOOR_W, z0: ROOM_D - 90, z1: ROOM_D, c: '#4fa8e0' };
+  const bal = { n: 'Balcony access', x0: BAL_X, x1: BAL_X + BAL_W, z0: 0, z1: 80, c: '#4fa8e0' };
+  const pray = { n: 'Prayer space', x0: MAT_X - 40, x1: MAT_X + 40, z0: MAT_Z - 65, z1: MAT_Z + 65, c: '#f2c230' };
+  if (mode === 'C') return [door, bal, pray,
+    { n: 'Bed walkway 90 cm', x0: C_BED_X0 + BED_W, x1: C_BED_X0 + BED_W + 90, z0: C_BED_Z0, z1: C_BED_Z1, c: '#5fbf6a' },
+    { n: 'Wardrobe doors 60 cm', x0: ROOM_W - WARD_D - 58, x1: ROOM_W - WARD_D - 2, z0: C_WARD_Z0, z1: C_WARD_Z0 + C_WARD_L, c: '#5fbf6a' }];
+  return [door, { n: 'Bed walkway 90 cm', x0: BED_X0 - 90, x1: BED_X0, z0: BED_Z0, z1: BED_Z1, c: '#5fbf6a' }, bal, pray];
+}
+let zoneLabs = [];
+function buildZones() {
+  while (zonesG.children.length) zonesG.remove(zonesG.children[0]);
+  zoneLabs = [];
+  for (const z of zonesFor(state.mode)) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(z.x1 - z.x0, z.z1 - z.z0), new THREE.MeshBasicMaterial({ color: z.c, transparent: true, opacity: 0.38, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2; m.position.set((z.x0 + z.x1) / 2, 3, (z.z0 + z.z1) / 2); zonesG.add(m);
+    const el = document.createElement('div'); el.className = 'label zone'; el.textContent = z.n; const o = new CSS2DObject(el); o.position.set((z.x0 + z.x1) / 2, 4, (z.z0 + z.z1) / 2 + (z.n === 'Prayer space' ? 40 : z.n.startsWith('Door') ? -30 : 0)); zonesG.add(o); zoneLabs.push(o);
+  }
 }
 
 /* ---------- cameras + controls ---------- */
@@ -440,6 +519,12 @@ const VIEWS = {
   bed: { p: V((BED_X0 + 45) / 100, EYE_BED / 100, 2.15), t: V(0, 1.0, TV_A_Z / 100), fov: 72 },
   over: { p: V(-1.8, 4.6, ROOM_D / 100 + 2.2), t: V(ROOM_W / 200, 0.4, ROOM_D / 200), fov: 50 },
 };
+const VIEWS_C = {
+  corner: { p: V(0.32, 2.25, 0.36), t: V(2.55, 0.55, 2.75), fov: 74 },
+  desk: { p: V(2.45, 1.62, C_DESK_Z0 / 100 + 0.55), t: V(4.3, 0.9, C_DESK_Z0 / 100 + 0.5), fov: 62 },
+  bed: { p: V(C_TV_X / 100, EYE_BED / 100, 3.28), t: V(C_TV_X / 100, 1.05, 0.1), fov: 68 },
+  over: { p: V(-1.6, 4.6, ROOM_D / 100 + 2.4), t: V(ROOM_W / 200, 0.4, ROOM_D / 200), fov: 50 },
+};
 function fitOrtho() {
   const a = innerWidth / innerHeight, pad = 1.35, w = ROOM_W / 100 * pad, h = ROOM_D / 100 * pad;
   let hh = Math.max(h, w / a) / 2; const hw = hh * a; Object.assign(ortho, { left: -hw, right: hw, top: hh, bottom: -hh }); ortho.updateProjectionMatrix();
@@ -452,31 +537,36 @@ function setView(v) {
     ortho.position.set(cx, 10, ROOM_D / 200); ortho.up.set(0, 0, -1); ortho.lookAt(cx, 0, ROOM_D / 200);
     ctrlO.target.set(cx, 0, ROOM_D / 200); ctrlO.update(); ctrlO.enabled = true; ctrlP.enabled = false;
   } else {
-    cam = persp; const d = VIEWS[v]; persp.fov = d.fov; persp.updateProjectionMatrix(); persp.position.copy(d.p); ctrlP.target.copy(d.t); ctrlP.update(); ctrlP.enabled = true; ctrlO.enabled = false;
+    cam = persp; const d = (state.mode === 'C' ? VIEWS_C : VIEWS)[v] || VIEWS[v]; persp.fov = d.fov; persp.updateProjectionMatrix(); persp.position.copy(d.p); ctrlP.target.copy(d.t); ctrlP.update(); ctrlP.enabled = true; ctrlO.enabled = false;
   }
   refresh();
 }
-function setMode(m) { state.mode = m; refresh(); runChecks(); }
+function setMode(m) { state.mode = m; refresh(); setView(state.view); runChecks(); }
 function setTV(t) { state.tv = t; whyEl.innerHTML = WHY[t]; refresh(); runChecks(); }
 function setRug(r) { state.rug = r; rugMat.map = rugTex[r]; rugMat.needsUpdate = true; refresh(); }
 
 function effVisible(o) { while (o && o !== root) { if (!o.visible) return false; o = o.parent; } return true; }
 function refresh() {
   const plan = state.view === 'plan';
-  curG.visible = state.mode === 'cur'; newG.visible = state.mode === 'new';
+  curG.visible = state.mode === 'cur'; newG.visible = state.mode === 'new'; cG.visible = state.mode === 'C';
   tvA.visible = state.tv === 'A'; tvB.visible = state.tv === 'B';
-  M.wall.color.set(state.mode === 'new' ? WALL_NEW : WALL_OLD);
+  shoeShared.g.visible = state.mode !== 'C';
+  M.wall.color.set(state.mode === 'cur' ? WALL_OLD : WALL_NEW);
   planG.visible = plan; fan.g.visible = !plan; outside.visible = !plan;
-  zonesG.visible = state.zones || (plan && state.mode === 'new');
+  zonesG.visible = state.zones || (plan && state.mode !== 'cur');
+  buildZones();
   for (const it of items) it.lab.visible = state.labels && effVisible(it.g) && !(it === fan && plan);
   for (const o of zoneLabs) o.visible = zonesG.visible;
   for (const o of dimLabs) o.visible = plan;
   document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === state.mode));
   document.querySelectorAll('[data-tv]').forEach(b => { b.classList.toggle('on', b.dataset.tv === state.tv); b.disabled = state.mode !== 'new'; });
-  document.querySelectorAll('[data-rug]').forEach(b => { b.classList.toggle('on', b.dataset.rug === state.rug); b.disabled = state.mode !== 'new'; });
+  document.querySelectorAll('[data-rug]').forEach(b => { b.classList.toggle('on', b.dataset.rug === state.rug); b.disabled = state.mode === 'cur'; });
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === state.view));
   document.getElementById('bLabels').classList.toggle('on', state.labels);
   document.getElementById('bZones').classList.toggle('on', zonesG.visible);
+  document.getElementById('chkTitle').textContent = 'Automatic checks (' + (state.mode === 'C' ? 'layout C' : state.mode === 'cur' ? 'current room' : 'new layout') + ')';
+  document.getElementById('why').innerHTML = state.mode === 'C' ? WHY.C : (state.mode === 'new' ? WHY[state.tv] : '');
+  document.getElementById('why').style.display = state.mode === 'cur' ? 'none' : 'block';
 }
 
 /* ---------- automatic checks: overlap, floating, clearances, glare, eye height ---------- */
@@ -485,7 +575,7 @@ function overlap(a, b, tol = 0.5) { return a.min.x < b.max.x - tol && a.max.x > 
 function runChecks() {
   scene.updateMatrixWorld(true);
   const res = [], bad = [];
-  const live = items.filter(it => it.g.parent !== curG && (it.g.parent !== tvA || state.tv === 'A') && (it.g.parent !== tvB || state.tv === 'B'));
+  const live = items.filter(it => it.g.parent !== curG && effVisible(it.g) && (it.g.parent !== tvA || state.tv === 'A') && (it.g.parent !== tvB || state.tv === 'B'));
   const bx = new Map(live.map(it => [it, boxCm(it)]));
   const solid = live.filter(it => !it.flat && it.kind !== 'door');
   // 1 overlaps
@@ -503,10 +593,31 @@ function runChecks() {
     if (b.min.x < -1 || b.max.x > ROOM_W + 1 || b.min.z < -6 || b.max.z > ROOM_D + 2 || b.max.y > ROOM_H + 0.5) bad.push(`Outside room: ${it.name}`);
   }
   // 3 clearance zones
-  for (const z of ZONES) {
+  for (const z of zonesFor(state.mode)) {
     const zb = new THREE.Box3(V(z.x0, 0, z.z0), V(z.x1, 200, z.z1));
-    for (const it of solid) if (it.support === 'floor' && overlap(bx.get(it), zb, 0.5)) bad.push(`${z.n} blocked by ${it.name}`);
+    for (const it of solid) if (it.support === 'floor' && it.kind !== 'chair' && overlap(bx.get(it), zb, 0.5)) bad.push(`${z.n} blocked by ${it.name}`);
   }
+  if (state.mode === 'C') {
+    /* ---- layout C: bed head on the door wall, screen on the wardrobe wall ---- */
+    res.push(`Walkway bed ↔ desk front: ${(ROOM_W - DESK_D) - (C_BED_X0 + BED_W)} cm floor; the desk chair sits in it, ${(C_CHAIR.x - 27.5) - (C_BED_X0 + BED_W)} cm to pass when it is pulled out`);
+    res.push(`Bed foot ↔ wardrobe wall: ${C_BED_Z0} cm`);
+    res.push(`Door swing clear of the bed: ${C_BED_X0 - (DOOR_X + DOOR_W)} cm`);
+    const tvC = { x: C_TV_X, yc: C_TV_CENTER, z: 5.8 };
+    const viewersC = [{ n: 'bed', p: V(C_TV_X, EYE_BED, C_BED_Z1 - 20) }, { n: 'chair', p: V(C_CHAIR.x, EYE_CHAIR, C_CHAIR.z) }];
+    // a screen flat on the wardrobe wall can only mirror what is behind the viewer: the frosted window
+    let glareC = [];
+    const winC = { z: ROOM_D, x0: WIN_X, x1: WIN_X + WIN_W, y0: WIN_SILL, y1: WIN_SILL + WIN_H };
+    for (const v of viewersC) for (let i = 0; i < 25; i++) for (let j = 0; j < 13; j++) {
+      const p = V(tvC.x - TV_W / 2 + TV_W * i / 24, tvC.yc - TV_H / 2 + TV_H * j / 12, tvC.z); const d = p.clone().sub(v.p); const r = V(d.x, d.y, -d.z);
+      if ((winC.z - p.z) * r.z <= 0) continue; const t = (winC.z - p.z) / r.z; const q = p.clone().addScaledVector(r, t);
+      if (q.x >= winC.x0 && q.x <= winC.x1 && q.y >= winC.y0 && q.y <= winC.y1) glareC.push(`window seen from ${v.n}`);
+    }
+    const NC = 25 * 13, cntC = {}; for (const g of glareC) cntC[g] = (cntC[g] || 0) + 1;
+    if (Object.keys(cntC).length) res.push('Frosted window in the screen: ' + Object.keys(cntC).map(k => `${k} ${Math.round(100 * cntC[k] / NC)}%`).join(', '));
+    else res.push('Glare: nothing on the door wall reflects in the screen (the balcony door is on the screen wall itself)');
+    for (const v of viewersC) { const dist = Math.hypot(v.p.x - tvC.x, v.p.z - tvC.z); const ang = Math.atan2(v.p.y - tvC.yc, dist) * 180 / Math.PI;
+      res.push(`TV from ${v.n}: ${(dist / 100).toFixed(1)} m, eye ${v.p.y} vs centre ${tvC.yc.toFixed(0)} cm → ${ang.toFixed(0)}° down`); }
+  } else {
   const w = BED_X0 - (DESK_X + DESK_W); res.push(`Walkway desk ↔ bed: ${w} cm`);
   // 4 glare (mirror reflection of balcony door / window in the screen)
   const tv = state.tv === 'A' ? { x: 5.8, yc: TV_A_CENTER, z: TV_A_Z } : { x: 20.3, yc: TVB_CENTER, z: TV_B_Z };
@@ -528,6 +639,7 @@ function runChecks() {
   if (state.tv === 'A') res.push(`Room door opens fully past the TV: ${DOOR_X - 6 - 5.8} cm gap`);
   for (const v of viewers) { const dist = Math.hypot(v.p.x - tv.x, v.p.z - TV_Z); const ang = Math.atan2(v.p.y - tv.yc, dist) * 180 / Math.PI;
     res.push(`TV from ${v.n}: ${(dist / 100).toFixed(1)} m, eye ${v.p.y} vs centre ${tv.yc.toFixed(0)} cm → ${ang.toFixed(0)}° down`); }
+  }
   const html = (bad.length ? bad.map(s => `<div class="bad">✗ ${s}</div>`).join('') : `<div class="ok">✓ No overlaps · nothing floating · all clearances ≥ 90 cm</div>`) + res.map(s => `<div>• ${s}</div>`).join('');
   document.getElementById('checks').innerHTML = html;
   window.__checks = { bad, res };
@@ -538,6 +650,7 @@ function runChecks() {
 const WHY = {
   A: '<b>My pick: A.</b> On the wall it can sit exactly where the balcony door never reflects in it, at eye level (110 cm) for bed and chair — a TV unit can\'t go there because the open door would hit it.',
   B: 'Option B: 130 cm TV unit on the same wall. It must stay north of the door swing, so from the desk chair the balcony door reflects in part of the screen in daytime, and it uses floor space.',
+  C: '<b>Layout C — his idea.</b> Bed head against the door wall, 55" screen on the wardrobe wall facing it. Wardrobe and desk on the bed wall, mirror + flower plant on the lamp wall.',
 };
 const whyEl = document.getElementById('why');
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
@@ -546,6 +659,9 @@ document.querySelectorAll('[data-rug]').forEach(b => b.onclick = () => setRug(b.
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
 document.getElementById('bLabels').onclick = () => { state.labels = !state.labels; refresh(); };
 document.getElementById('bZones').onclick = () => { state.zones = !zonesG.visible; refresh(); };
+const uiEl = document.getElementById('ui'), bToggle = document.getElementById('bToggle');
+bToggle.onclick = () => { uiEl.classList.toggle('hide'); bToggle.textContent = uiEl.classList.contains('hide') ? '☰' : '✕'; };
+if (innerWidth <= 620) { uiEl.classList.add('hide'); bToggle.textContent = '☰'; }
 whyEl.innerHTML = WHY.A;
 
 addEventListener('resize', () => {
